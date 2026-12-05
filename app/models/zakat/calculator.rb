@@ -76,7 +76,15 @@ module Zakat
     # than one hawl has elapsed, each past year needs its own base and any
     # payments made, which Sure does not record, so the line is deferred
     # rather than shown as a single year's amount.
-    def metal_set(lines:, as_of:, debt_recorded: false)
+    #
+    # unresolved_since lists one held-since date (nil when unknown) for each
+    # lot that may belong to this set but lacks the facts to be measured. Such
+    # a lot can only add metal, so it never undoes a reached nisab, but below
+    # nisab it may: the verdict is then undetermined, not below nisab. It can
+    # also move the set's hawl start earlier, so a lot whose hawl starts with
+    # the set (rather than on its own date) is undetermined when an unresolved
+    # lot may be older than that start.
+    def metal_set(lines:, as_of:, debt_recorded: false, unresolved_since: [])
       return SetOutcome.new(status: nil, reason: nil, lines: {}, combined_fraction: nil, hawl_start_on: nil, due_by_metal: {}) if lines.empty?
 
       classical = lines.to_h { |line| [ line.key, to_classical(line) ] }
@@ -96,6 +104,13 @@ module Zakat
       fractions = lines.to_h { |line| [ line.key, classical[line.key] / policy.nisab_for(line.metal) ] }
       combined = fractions.values.sum(ZERO)
 
+      if combined < 1 && !unresolved_since.empty?
+        outcomes = lines.to_h do |line|
+          [ line.key, line_outcome("INVALID_OR_INCOMPLETE_DATA", "nisab_set_incomplete", line, classical, fractions) ]
+        end
+        return SetOutcome.new(status: "INVALID_OR_INCOMPLETE_DATA", reason: "nisab_set_incomplete", lines: outcomes, combined_fraction: combined, hawl_start_on: nil, due_by_metal: {})
+      end
+
       if combined < 1
         outcomes = lines.to_h do |line|
           [ line.key, line_outcome("BELOW_NISAB", "below_nisab", line, classical, fractions) ]
@@ -107,12 +122,15 @@ module Zakat
         [ date, lines.select { |l| l.held_since <= date }.sum(ZERO) { |l| fractions[l.key] } ]
       end
       _state, set_start = Hawl.current_start(points)
+      start_may_be_earlier = unresolved_since.any? { |date| date.nil? || date < set_start }
 
       due_by_metal = Hash.new(ZERO)
       outcomes = lines.to_h do |line|
         period = Hawl.period_from([ set_start, line.held_since ].max, calendar: policy.calendar)
 
-        if multiple_hawls_elapsed?(period, as_of)
+        if start_may_be_earlier && line.held_since < set_start
+          [ line.key, line_outcome("INVALID_OR_INCOMPLETE_DATA", "hawl_start_undetermined", line, classical, fractions) ]
+        elsif multiple_hawls_elapsed?(period, as_of)
           [ line.key, line_outcome("DEFERRED_HISTORICAL_CALCULATION", "multiple_hawls_elapsed", line, classical, fractions) ]
         elsif period.complete_on?(as_of)
           due = classical[line.key] * policy.rate
@@ -127,6 +145,8 @@ module Zakat
         "CALCULATED_DUE"
       elsif outcomes.values.any? { |o| o.status == "DEFERRED_HISTORICAL_CALCULATION" }
         "DEFERRED_HISTORICAL_CALCULATION"
+      elsif outcomes.values.any? { |o| o.status == "INVALID_OR_INCOMPLETE_DATA" }
+        "INVALID_OR_INCOMPLETE_DATA"
       else
         "NOT_DUE_YET"
       end

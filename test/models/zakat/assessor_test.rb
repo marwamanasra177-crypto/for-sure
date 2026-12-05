@@ -374,6 +374,90 @@ class Zakat::AssessorTest < ActiveSupport::TestCase
     assert saved.readonly?
   end
 
+  test "a lot acquired later keeps its own hawl: only the earlier lot is due" do
+    earlier = gold_savings(name: "Coins A", grams_or_mithqal: "40", held_since: ONE_HAWL_AGO)
+    later = gold_savings(name: "Coins B", grams_or_mithqal: "20", held_since: Date.new(2026, 10, 1))
+
+    snapshot = assess
+
+    assert_equal "CALCULATED_DUE", line_for(snapshot, earlier)["status"]
+    assert_equal "1.0", line_for(snapshot, earlier)["zakat_amount"]
+    assert_equal "NOT_DUE_YET", line_for(snapshot, later)["status"]
+    assert_nil line_for(snapshot, later)["zakat_amount"]
+    assert_equal({ "quantity" => "1.0", "unit" => "mithqal" }, snapshot.dig("totals", "due_by_metal", "gold"))
+  end
+
+  test "verified gold below nisab beside a lot missing details is undetermined, not below nisab" do
+    {
+      "weight" => { gross_weight: nil },
+      "purity" => { karat: nil },
+      "share" => { ownership_percentage: nil },
+      "purpose" => { purpose: nil }
+    }.each do |missing, overrides|
+      verified = gold_savings(name: "Verified coins", grams_or_mithqal: "10")
+      incomplete = gold_savings(name: "Coins missing #{missing}", **overrides)
+
+      snapshot = nil
+      assert_no_difference [ "Account.count", "Entry.count", "Zakat::AssetProfile.count" ] do
+        snapshot = assess
+      end
+
+      line = line_for(snapshot, verified)
+      assert_equal "INVALID_OR_INCOMPLETE_DATA", line["status"], missing
+      assert_equal "nisab_set_incomplete", line["reason"]
+      assert_nil line["zakat_amount"]
+      assert_equal "10.0", line.dig("calculation", "classical_quantity")
+      assert_equal "0.5", line.dig("calculation", "nisab_fraction")
+      assert_equal "INVALID_OR_INCOMPLETE_DATA", line_for(snapshot, incomplete)["status"]
+      assert_equal "nisab_set_incomplete", snapshot.dig("metal_set", "reason")
+      assert_equal "0.5", snapshot.dig("metal_set", "combined_fraction")
+      assert_empty snapshot.dig("totals", "due_by_metal")
+      assert_equal "BLOCKED_FOR_AFFECTED_GROUPS", snapshot["completeness"]
+
+      Zakat::AssetProfile.where(account: [ verified, incomplete ]).delete_all
+      [ verified, incomplete ].each(&:destroy!)
+    end
+  end
+
+  test "a gold account with no details also leaves a below-nisab verdict undetermined" do
+    verified = gold_savings(name: "Verified coins", grams_or_mithqal: "10")
+    account(Investment.new(subtype: "gold"), name: "Gold vault", balance: 25_000)
+
+    assert_equal "nisab_set_incomplete", line_for(assess, verified)["reason"]
+  end
+
+  test "lots that cannot join the savings set do not withhold the verdict" do
+    verified = gold_savings(name: "Verified coins", grams_or_mithqal: "10")
+    gold_savings(name: "Trade bars", purpose: "trade", gross_weight: nil)
+    gold_savings(name: "Worn necklace", purpose: "personal_use", metal_form: "jewelry", gross_weight: nil)
+    account(OtherAsset.new, name: "Gold bar")
+
+    assert_equal "BELOW_NISAB", line_for(assess, verified)["status"]
+  end
+
+  test "verified gold at nisab is still calculated beside a lot missing details" do
+    coins = gold_savings(name: "Verified coins", grams_or_mithqal: "40")
+    gold_savings(name: "Coins missing weight", gross_weight: nil, held_since: Date.new(2026, 1, 1))
+
+    line = line_for(assess, coins)
+    assert_equal "CALCULATED_DUE", line["status"]
+    assert_equal "1.0", line["zakat_amount"]
+  end
+
+  test "a lot whose hawl starts with the set is undetermined when a lot of unknown age is missing details" do
+    older = gold_savings(name: "Older coins", grams_or_mithqal: "10", held_since: TWO_HAWLS_AGO)
+    newer = gold_savings(name: "Newer coins", grams_or_mithqal: "15", held_since: ONE_HAWL_AGO)
+    gold_savings(name: "Coins missing weight", gross_weight: nil, held_since: nil)
+
+    snapshot = assess
+
+    assert_equal "INVALID_OR_INCOMPLETE_DATA", line_for(snapshot, older)["status"]
+    assert_equal "hawl_start_undetermined", line_for(snapshot, older)["reason"]
+    assert_nil line_for(snapshot, older)["zakat_amount"]
+    assert_equal "CALCULATED_DUE", line_for(snapshot, newer)["status"]
+    assert_equal "0.375", line_for(snapshot, newer)["zakat_amount"]
+  end
+
   test "repeated assessment of the same records and policy is identical" do
     gold_savings
     account(Depository.new, name: "Checking", balance: 1_000)

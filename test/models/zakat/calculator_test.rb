@@ -135,6 +135,50 @@ class Zakat::CalculatorTest < ActiveSupport::TestCase
     assert_equal BigDecimal("0.5"), outcome.due_by_metal["gold"]
   end
 
+  test "nisab is compared exactly, with no rounding at the threshold" do
+    held_since = Date.new(2026, 10, 1)
+
+    assert_equal "BELOW_NISAB", @calculator.metal_set(lines: [ gold("a", "19.99999", held_since: held_since) ], as_of: AS_OF).status
+    assert_equal "NOT_DUE_YET", @calculator.metal_set(lines: [ gold("a", "20", held_since: held_since) ], as_of: AS_OF).status
+    assert_equal "NOT_DUE_YET", @calculator.metal_set(lines: [ gold("a", "20.00001", held_since: held_since) ], as_of: AS_OF).status
+    assert_equal "BELOW_NISAB", @calculator.metal_set(lines: [ silver("a", "199.99999", held_since: held_since) ], as_of: AS_OF).status
+    assert_equal "NOT_DUE_YET", @calculator.metal_set(lines: [ silver("a", "200", held_since: held_since) ], as_of: AS_OF).status
+
+    mixed = @calculator.metal_set(lines: [ gold("g", "9.99999", held_since: held_since), silver("s", "100", held_since: held_since) ], as_of: AS_OF)
+    assert_equal "BELOW_NISAB", mixed.status
+    assert_equal BigDecimal("0.9999995"), mixed.combined_fraction
+  end
+
+  test "below nisab with a lot that cannot be measured yet is undetermined, keeping the verified fraction" do
+    outcome = @calculator.metal_set(lines: [ gold("a", "10") ], as_of: AS_OF, unresolved_since: [ ONE_HAWL_AGO ])
+
+    assert_equal "INVALID_OR_INCOMPLETE_DATA", outcome.status
+    assert_equal "nisab_set_incomplete", outcome.reason
+    assert_equal BigDecimal("0.5"), outcome.combined_fraction
+    assert_equal BigDecimal("0.5"), outcome.lines["a"].nisab_fraction
+    assert_nil outcome.lines["a"].due_quantity
+    assert_empty outcome.due_by_metal
+
+    assert_equal "BELOW_NISAB", @calculator.metal_set(lines: [ gold("a", "10") ], as_of: AS_OF).status
+  end
+
+  test "an unmeasured lot cannot undo a reached nisab, but may move a shared hawl start earlier" do
+    lots = [ gold("older", "10", held_since: TWO_HAWLS_AGO), gold("newer", "15", held_since: ONE_HAWL_AGO) ]
+
+    later = @calculator.metal_set(lines: lots, as_of: AS_OF, unresolved_since: [ Date.new(2026, 1, 1) ])
+    assert_equal %w[CALCULATED_DUE CALCULATED_DUE], later.lines.values.map(&:status)
+
+    [ nil, Date.new(2024, 6, 1) ].each do |unresolved|
+      outcome = @calculator.metal_set(lines: lots, as_of: AS_OF, unresolved_since: [ unresolved ])
+
+      assert_equal "INVALID_OR_INCOMPLETE_DATA", outcome.lines["older"].status
+      assert_equal "hawl_start_undetermined", outcome.lines["older"].reason
+      assert_nil outcome.lines["older"].due_quantity
+      assert_equal "CALCULATED_DUE", outcome.lines["newer"].status
+      assert_equal({ "gold" => BigDecimal("0.375") }, outcome.due_by_metal)
+    end
+  end
+
   test "only the owner's share counts" do
     # 40 mithqal held half and half: the owner's 20 is exactly nisab.
     outcome = @calculator.metal_set(lines: [ gold("g", BigDecimal("40") * BigDecimal("0.5")) ], as_of: AS_OF)

@@ -37,7 +37,7 @@ module Zakat
         build_line(component, profile, @classifier.classify(component, profile))
       end
 
-      metal_outcome = apply_metal_set(lines, debt_accounts)
+      metal_outcome = apply_metal_set(lines, debt_accounts, profiles)
       apply_trade_set(lines, liabilities)
       apply_receivables(lines)
       mark_unresolved(lines)
@@ -82,12 +82,14 @@ module Zakat
         }
       end
 
-      def apply_metal_set(lines, debt_accounts)
+      def apply_metal_set(lines, debt_accounts, profiles)
         pending = lines.select { |l| l["group"] == "G1" && l["status"].nil? }
         metal_lines = pending.map { |l| l[:metal_line] }
         earliest = metal_lines.filter_map(&:held_since).min
+        unresolved_since = unresolved_metal_lots(lines, profiles).map { |line| profiles[line["account_id"]]&.held_since }
 
-        outcome = @calculator.metal_set(lines: metal_lines, as_of: as_of, debt_recorded: debt_recorded?(debt_accounts, since: earliest))
+        outcome = @calculator.metal_set(lines: metal_lines, as_of: as_of, debt_recorded: debt_recorded?(debt_accounts, since: earliest),
+                                        unresolved_since: unresolved_since)
 
         pending.each do |line|
           line_outcome = outcome.lines.fetch(line[:metal_line].key)
@@ -101,6 +103,26 @@ module Zakat
         end
 
         outcome
+      end
+
+      # Lots that may belong to the gold and silver set but cannot be measured
+      # yet: a declared metal with incomplete details, or a gold account with no
+      # details at all. A name alone never makes a lot metal. Not counted here:
+      # metal declared for trade, which follows the trade rules (its
+      # aggregation with savings metal is an unresolved policy), and jewelry
+      # for personal use or lending, which is exempt whatever its weight.
+      def unresolved_metal_lots(lines, profiles)
+        lines.select do |line|
+          next false unless line["status"].in?(%w[INVALID_OR_INCOMPLETE_DATA NEEDS_CLASSIFICATION])
+          next false unless line["group"].nil? || line["group"] == "G1"
+          next false unless line["component_kind"].in?(DECLARED_KINDS.map(&:to_s))
+
+          profile = profiles[line["account_id"]]
+          next line["reason"] == "metal_details_missing" unless profile&.metal?
+
+          profile.metal_form != "digital" && profile.purpose != "trade" &&
+            !(profile.purpose.in?(%w[personal_use gratuitous_lending]) && profile.metal_form == "jewelry")
+        end
       end
 
       # Non-metal trade lines. The shipped policy has no trade valuation, so

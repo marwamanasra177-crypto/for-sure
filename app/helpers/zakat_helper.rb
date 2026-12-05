@@ -78,10 +78,17 @@ module ZakatHelper
       total["unit"] = calculation["classical_unit"]
     end
 
-    nisab_state = if fraction.nil? then "unknown" elsif BigDecimal(fraction) >= 1 then "met" else "not_met" end
-    hawl_state = if statuses.include?("CALCULATED_DUE") then "met"
-    elsif statuses.include?("NOT_DUE_YET") then "not_met"
+    # Below nisab with lots still missing details, the fraction covers only the
+    # verified metal and the verdict is undetermined.
+    verified_only = snapshot.dig("metal_set", "reason") == "nisab_set_incomplete"
+    nisab_state = if fraction.nil? || verified_only then "unknown" elsif BigDecimal(fraction) >= 1 then "met" else "not_met" end
+    # Each lot keeps its own hawl, so the set's hawl is complete only when every
+    # lot in it is due; due lots beside lots not yet due or unresolved are
+    # partial. A lot whose hawl is unknown is never reported as "not yet".
+    hawl_state = if statuses.include?("CALCULATED_DUE")
+      statuses.all?("CALCULATED_DUE") ? "met" : "partial"
     elsif nisab_state == "not_met" then "not_applicable"
+    elsif statuses.all?("NOT_DUE_YET") then "not_met"
     else "unknown"
     end
 
@@ -90,6 +97,7 @@ module ZakatHelper
       silver_nisab: policy["silver_nisab_dirham"],
       totals: totals.to_h,
       fraction: fraction,
+      verified_only: verified_only,
       nisab_state: nisab_state,
       hawl_state: hawl_state,
       hawl_start_on: snapshot.dig("metal_set", "hawl_start_on"),
@@ -128,6 +136,47 @@ module ZakatHelper
     "#{number_with_precision(rounded, precision: scale, strip_insignificant_zeros: true)} #{t("zakat.units.#{unit}", default: unit)}"
   end
 
+  # A figure shown beside the threshold it is tested against (a percentage of
+  # nisab, or a quantity beside its nisab). Rounding for display must never put
+  # the figure on, or across, the threshold when the exact value is not there:
+  # when it would, the exact value is shown instead, cut at max_precision on
+  # its own side of the threshold.
+  def zakat_threshold_figure(value, threshold, precision:, mode: BigDecimal::ROUND_HALF_UP, max_precision: 10)
+    value = BigDecimal(value.to_s)
+    threshold = BigDecimal(threshold.to_s)
+    side = value <=> threshold
+
+    shown = value.round(precision, mode)
+    if side.nonzero? && (shown <=> threshold) != side
+      precision = max_precision
+      shown = value.round(precision, side.negative? ? BigDecimal::ROUND_DOWN : BigDecimal::ROUND_UP)
+    end
+
+    number_with_precision(shown, precision: precision, strip_insignificant_zeros: true)
+  end
+
+  # Eligible metal beside its nisab. Rounded down, so a displayed quantity is
+  # never more than the metal held (two just-under halves of a mixed set do not
+  # read as exactly nisab), and never shown as exactly nisab when it is not.
+  def zakat_quantity_beside_nisab(value, unit, nisab, scale: Zakat::Policy.current.display_scale)
+    return zakat_quantity(value, unit, scale: scale) if nisab.blank?
+
+    figure = zakat_threshold_figure(value, nisab, precision: scale, mode: BigDecimal::ROUND_DOWN)
+    "#{figure} #{t("zakat.units.#{unit}", default: unit)}"
+  end
+
+  # A lot's pure quantity beside the nisab of its metal, and its share of nisab,
+  # formatted like the summary so neither reads as exactly nisab when it is not.
+  def zakat_lot_quantity(calculation, policy: Zakat::Policy.current)
+    unit = calculation["classical_unit"]
+    nisab = unit == "dirham" ? policy.silver_nisab_dirham : policy.gold_nisab_mithqal
+    zakat_quantity_beside_nisab(calculation["classical_quantity"], unit, nisab)
+  end
+
+  def zakat_nisab_percentage(fraction)
+    zakat_threshold_figure(BigDecimal(fraction.to_s) * 100, 100, precision: 2)
+  end
+
   def zakat_money(value, currency)
     return if value.blank? || currency.blank?
 
@@ -155,7 +204,7 @@ module ZakatHelper
   def zakat_line_measure(line)
     calculation = line["calculation"] || {}
     if calculation["classical_quantity"].present?
-      t("zakat.metal_summary.pure_quantity", quantity: zakat_quantity(calculation["classical_quantity"], calculation["classical_unit"]))
+      t("zakat.metal_summary.pure_quantity", quantity: zakat_lot_quantity(calculation))
     else
       zakat_money(line["recorded_value"], line["currency"])
     end
@@ -173,6 +222,32 @@ module ZakatHelper
 
   def zakat_calendar_label(calendar_method)
     t("zakat.calendar_methods.#{calendar_method}", default: t("zakat.calendar_methods.unknown"))
+  end
+
+  # The message for a failed Qaf search: a symbol from the controller, or a
+  # Provider::Qaf::SearchError carrying Qaf's failure_code.
+  def zakat_source_error_message(error)
+    return t("zakat.sources.errors.#{error}") if error.is_a?(Symbol)
+
+    case error.failure_code
+    when :rate_limited
+      reason = error.rate_limit_reason.in?(%w[minute week invalid_keys]) ? error.rate_limit_reason : "minute"
+      t("zakat.sources.errors.rate_limited.#{reason}", seconds: error.retry_after || 60)
+    when :not_configured, :unauthorized, :forbidden, :invalid_request
+      t("zakat.sources.errors.#{error.failure_code}")
+    else
+      t("zakat.sources.errors.unavailable")
+    end
+  end
+
+  # "vol. 4, p. 233-234" from a passage's pages, as Qaf lists them.
+  def zakat_source_pages(passage)
+    pages = passage.pages.select { |page| page["page"].present? }
+    return if pages.empty?
+
+    vol = pages.first["vol"]
+    range = [ pages.first["page"], pages.last["page"] ].uniq.join("–")
+    vol.present? ? t("zakat.sources.pages_with_volume", volume: vol, pages: range) : t("zakat.sources.pages", pages: range)
   end
 
   def zakat_hijri(hijri)

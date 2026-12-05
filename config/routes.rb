@@ -511,6 +511,7 @@ Rails.application.routes.draw do
   namespace :zakat do
     resources :assessments, only: %i[index show create]
     resources :asset_profiles, only: %i[edit update], param: :account_id
+    resources :sources, only: :create
   end
 
   resources :budgets, only: %i[index show edit update], param: :month_year do

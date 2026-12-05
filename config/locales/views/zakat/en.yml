@@ -106,13 +106,17 @@ en:
       m9: Ramadan
     metal_summary:
       eligible: Eligible pure metal
+      eligible_verified: Verified pure metal
       fraction: "%{percentage}% of nisab"
+      fraction_verified: "%{percentage}% verified"
       hawl_met: Hawl
       hawl_start: Started %{date}
+      hawl_start_earliest: Earliest started %{date}
       hawl_states:
         met: Complete
         not_applicable: Not applicable
         not_met: Not yet
+        partial: Partially complete
         unknown: Not determined
       heading: Gold and silver
       nisab: Nisab threshold
@@ -140,6 +144,7 @@ en:
       hawl_complete: One Hijri year has passed since the hawl started.
       hawl_history_missing: The date since which you have held this item is missing, so the hawl cannot be established.
       hawl_incomplete: Nisab is met, but one Hijri year has not yet passed.
+      hawl_start_undetermined: Another gold or silver item that may be older is missing details, so when this item's hawl started cannot be determined yet. Add those details to see its result.
       held_since_in_future: The held-since date is in the future.
       historical_receivable_policy_missing: The policy for past-period receivables has not been adopted yet.
       jewelry_trade_transition_unresolved: Jewelry later designated for trade has its own rule, which this release does not apply yet.
@@ -149,6 +154,7 @@ en:
       multiple_hawls_elapsed: More than one Hijri year has passed since the hawl started. Each year needs its own balance and any payments you made, which Sure does not record, so no amount is calculated.
       modern_deposit_product: Certificates of deposit and money-market products are deferred in this release.
       modern_security: Shares, funds and other modern securities are deferred in this release. They are not exempt.
+      nisab_set_incomplete: Other gold or silver items are missing details and could change whether nisab is reached, so this is not a finding that you are below nisab. Only the verified metal is counted so far.
       ownership_share_missing: Your ownership share is missing.
       payable_on_collection: Zakat for past periods accrues and is paid when the debt is collected.
       personal_or_operating_use: Assets you use personally or in your work carry no Zakat on their principal. Money from selling or using them is assessed separately.
@@ -212,6 +218,47 @@ en:
       saved_assessments: Saved assessments (%{count})
       subtitle: Hanbali, limited scope
       title: Zakat
+    sources:
+      empty: Qaf found no passages for this search. Try Arabic wording, fewer words, or another book genre.
+      errors:
+        blank_query: Enter a question or topic to search for.
+        forbidden: This Qaf account cannot use the API. Check the account in qaf.ai Settings.
+        invalid_request: Qaf could not run this search. Try shorter or different wording.
+        local_rate_limited: Too many searches in the last minute. Wait a moment and try again.
+        not_configured: Searching Islamic references needs a Qaf API key. Set QAF_API_KEY on the server to turn it on.
+        rate_limited:
+          invalid_keys: Qaf paused requests from this server after invalid keys. Check QAF_API_KEY, then try again in %{seconds} seconds.
+          minute: Qaf's per-minute limit was reached. Try again in %{seconds} seconds.
+          week: This server's weekly Qaf search allowance is used up. Searching will work again when it resets.
+        unauthorized: Qaf did not accept the API key. Check QAF_API_KEY on the server.
+        unavailable: Qaf is unavailable or did not answer in time. Please try again shortly.
+      genre_label: Search in
+      genres:
+        all-books: All books in Qaf
+        all-fiqh: All fiqh books and fatwas
+        fatwas: Fatwa collections
+        general-fiqh: General and comparative fiqh
+        hanafi-fiqh: Hanafi fiqh books
+        hanbali-fiqh: Hanbali fiqh books
+        maliki-fiqh: Maliki fiqh books
+        shafii-fiqh: Shafi'i fiqh books
+      intro: Search classical Islamic books for passages on Zakat. Results are quoted exactly as Qaf returns them, with their book, author and page. Nothing is generated, summarised or rewritten, and nothing here changes your assessment.
+      language_note: You can ask in Arabic or English. Arabic wording also finds exact phrases; English is matched by meaning only. Passages are in Arabic and are not translated.
+      open_qaf: Read on Qaf
+      open_turath: Printed page (Turath)
+      pages: p. %{pages}
+      pages_with_volume: vol. %{volume}, p. %{pages}
+      provider: Powered by Qaf
+      query_label: Question or topic
+      query_placeholder: For example, نصاب الذهب or zakat on jewelry worn by women
+      request_id: 'Qaf request ID for support: %{id}'
+      result_count:
+        one: 1 passage retrieved
+        other: "%{count} passages retrieved"
+      retrieved_notice: These are passages retrieved from classical books, shown as published. They are references, not a generated answer and not a fatwa. Scholars may differ on these matters; consult a qualified scholar for your own situation.
+      search: Search references
+      searching: Searching Qaf…
+      title: Islamic references
     statuses:
       ACCRUED_PAYMENT_DEFERRED: Accrued, payable later
       BELOW_NISAB: Below nisab

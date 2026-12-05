@@ -72,9 +72,9 @@
               </div>
               <% if calculation["classical_quantity"].present? %>
                 <p class="text-xs text-secondary">
-                  <%= t("zakat.metal_summary.pure_quantity", quantity: zakat_quantity(calculation["classical_quantity"], calculation["classical_unit"])) %>
+                  <%= t("zakat.metal_summary.pure_quantity", quantity: zakat_lot_quantity(calculation)) %>
                   <% if calculation["nisab_fraction"].present? %>
-                    &middot; <%= t("zakat.metal_summary.fraction", percentage: number_with_precision(BigDecimal(calculation["nisab_fraction"]) * 100, precision: 2, strip_insignificant_zeros: true)) %>
+                    &middot; <%= t("zakat.metal_summary.fraction", percentage: zakat_nisab_percentage(calculation["nisab_fraction"])) %>
                   <% end %>
                   <% if (amount = zakat_line_amount(line)) %>
                     &middot; <%= t("zakat.result.zakat_amount") %>: <%= amount %>
