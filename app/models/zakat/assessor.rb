@@ -37,7 +37,8 @@ module Zakat
         build_line(component, profile, @classifier.classify(component, profile))
       end
 
-      metal_outcome = apply_metal_set(lines, debt_accounts, profiles)
+      debt_sources = []
+      metal_outcome = apply_metal_set(lines, debt_accounts, profiles, debt_sources)
       apply_trade_set(lines, liabilities)
       apply_receivables(lines)
       mark_unresolved(lines)
@@ -50,6 +51,7 @@ module Zakat
         "lines" => lines.map { |line| line.except(:metal_line) },
         "debts" => liabilities.map { |account| debt_line(account) },
         "metal_set" => metal_outcome.to_snapshot,
+        "debt_sources" => debt_sources,
         "totals" => totals_for(lines, metal_outcome)
       })
     end
@@ -82,13 +84,14 @@ module Zakat
         }
       end
 
-      def apply_metal_set(lines, debt_accounts, profiles)
+      def apply_metal_set(lines, debt_accounts, profiles, debt_sources)
         pending = lines.select { |l| l["group"] == "G1" && l["status"].nil? }
         metal_lines = pending.map { |l| l[:metal_line] }
         earliest = metal_lines.filter_map(&:held_since).min
         unresolved_since = unresolved_metal_lots(lines, profiles).map { |line| profiles[line["account_id"]]&.held_since }
 
-        outcome = @calculator.metal_set(lines: metal_lines, as_of: as_of, debt_recorded: debt_recorded?(debt_accounts, since: earliest),
+        debt_sources.concat(debt_sources_for(debt_accounts, since: earliest))
+        outcome = @calculator.metal_set(lines: metal_lines, as_of: as_of, debt_recorded: debt_sources.any?,
                                         unresolved_since: unresolved_since)
 
         pending.each do |line|
@@ -162,16 +165,37 @@ module Zakat
         end
       end
 
-      # Debt recorded in Sure now, or at any point since the earliest hawl
-      # start this assessment relies on, including in disabled liability
-      # accounts and as a negative asset balance. Debt outside Sure cannot be
-      # known.
-      def debt_recorded?(debt_accounts, since:)
-        debt_accounts.any? do |account|
-          next account.balance.to_d.negative? if account.classification == "asset"
+      # The accounts showing debt recorded in Sure now, or at any point since
+      # the earliest hawl start this assessment relies on, including disabled
+      # liability accounts and negative asset balances. Debt outside Sure
+      # cannot be known. Any source blocks the metal result.
+      def debt_sources_for(debt_accounts, since:)
+        debt_accounts.filter_map do |account|
+          kind = debt_kind(account, since)
+          next unless kind
 
-          account.balance.to_d.positive? ||
-            (since.present? && account.balances.where(date: since..).where("balance > 0").exists?)
+          {
+            "account_id" => account.id,
+            "name" => account.name,
+            "account_type" => account.accountable_type,
+            "kind" => kind,
+            "since" => kind == "past_balance" ? since.iso8601 : nil,
+            # A past balance is not today's balance, and which past amount
+            # was owed is not established, so none is shown for it.
+            "recorded_value" => kind == "past_balance" ? nil : account.balance.to_d.to_s("F"),
+            "currency" => account.currency,
+            "shared_by" => account.owner_id == user.id ? nil : account.owner&.display_name
+          }
+        end.sort_by { |source| source["name"].to_s }
+      end
+
+      def debt_kind(account, since)
+        if account.classification == "asset"
+          "overdrawn" if account.balance.to_d.negative?
+        elsif account.balance.to_d.positive?
+          account.status == "disabled" ? "disabled" : "current"
+        elsif since.present? && account.balances.where(date: since..).where("balance > 0").exists?
+          "past_balance"
         end
       end
 

@@ -30,6 +30,12 @@
       <% if line["reason"].present? %>
         <p class="text-sm text-secondary"><%= zakat_reason(line["reason"]) %></p>
       <% end %>
+      <% if (missing = zakat_missing_fields(line)).any? %>
+        <p class="text-sm text-primary"><%= t("zakat.result.missing_fields", fields: missing.to_sentence) %></p>
+      <% end %>
+      <% if line.dig("evidence", "metal_hint") %>
+        <p class="text-sm text-secondary"><%= t("zakat.result.metal_hint") %></p>
+      <% end %>
       <% if line["recorded_value"].present? %>
         <p><%= t("zakat.result.account_value") %>: <%= zakat_money(line["recorded_value"], line["currency"]) %></p>
       <% end %>

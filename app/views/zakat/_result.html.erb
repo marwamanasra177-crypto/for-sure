@@ -100,9 +100,10 @@
     <div class="space-y-2">
       <p class="font-medium text-primary"><%= t(".debts_heading") %></p>
       <% debts = snapshot["debts"] || [] %>
-      <% if debts.empty? %>
+      <% debt_sources = snapshot["debt_sources"] || [] %>
+      <% if debts.empty? && debt_sources.empty? %>
         <p class="text-secondary"><%= t(".debts_none") %></p>
-      <% else %>
+      <% elsif debts.any? %>
         <ul class="divide-y divide-subdued">
           <% debts.each do |debt| %>
             <li class="flex items-center justify-between gap-3 py-2">
@@ -112,6 +113,27 @@
           <% end %>
         </ul>
         <p class="text-xs text-secondary"><%= t(".debts_note") %></p>
+      <% end %>
+      <%# When debt blocks the metal result, every record behind it is named.
+          Otherwise only records the list above leaves out, never "no debts". %>
+      <% debt_blocks_metal = snapshot.dig("metal_set", "reason") == "debt_allocation_policy_missing" %>
+      <% shown_sources = debt_blocks_metal ? debt_sources : debt_sources.reject { |source| source["kind"] == "current" } %>
+      <% if shown_sources.any? %>
+        <p class="text-sm text-primary"><%= t(debt_blocks_metal ? ".debt_sources_heading" : ".debt_sources_other_heading") %></p>
+        <ul class="divide-y divide-subdued">
+          <% shown_sources.each do |source| %>
+            <li class="flex items-center justify-between gap-3 py-2">
+              <span class="text-primary">
+                <%= source["name"] %> <span class="text-secondary">&middot; <%= t("accounts.types.#{source["account_type"].underscore}") %></span>
+                <span class="block text-xs text-secondary">
+                  <%= t(".debt_kinds.#{source["kind"]}", date: source["since"] && l(Date.iso8601(source["since"]), format: :long)) %>
+                  <% if source["shared_by"] %>&middot; <%= t(".debt_shared_by", name: source["shared_by"]) %><% end %>
+                </span>
+              </span>
+              <span class="text-primary"><%= zakat_money(source["recorded_value"], source["currency"]) %></span>
+            </li>
+          <% end %>
+        </ul>
       <% end %>
     </div>
   </div>

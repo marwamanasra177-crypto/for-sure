@@ -30,8 +30,11 @@ module Zakat
     validates :metal_form, inclusion: { in: METAL_FORMS }, allow_nil: true
     validates :weight_unit, inclusion: { in: WEIGHT_UNITS }, allow_nil: true
     validates :ownership_percentage, numericality: { greater_than: 0, less_than_or_equal_to: 100 }, allow_nil: true
-    validates :gross_weight, numericality: { greater_than: 0 }, allow_nil: true
-    validates :non_metal_weight, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+    # The weight columns are numeric(19, 6): larger values cannot be stored.
+    MAX_WEIGHT = 10**13
+
+    validates :gross_weight, numericality: { greater_than: 0, less_than: MAX_WEIGHT }, allow_nil: true
+    validates :non_metal_weight, numericality: { greater_than_or_equal_to: 0, less_than: MAX_WEIGHT }, allow_nil: true
     validates :karat, numericality: { greater_than: 0, less_than_or_equal_to: 24 }, allow_nil: true
     validates :fineness, numericality: { greater_than: 0, less_than_or_equal_to: 1 }, allow_nil: true
     validate :non_metal_weight_below_gross
@@ -59,6 +62,19 @@ module Zakat
         karat && karat / 24
       elsif metal == "silver"
         fineness
+      end
+    end
+
+    # Pure metal owned: metal weight x purity x ownership share. For gold the
+    # division by 24 comes last, so a lot exactly at nisab is not rounded
+    # below it (24 mithqal at 20 karat is exactly 20 mithqal).
+    def fine_weight
+      return nil if metal_weight.nil? || ownership_fraction.nil?
+
+      if metal == "gold"
+        karat && metal_weight * karat * ownership_fraction / 24
+      elsif metal == "silver"
+        fineness && metal_weight * fineness * ownership_fraction
       end
     end
 

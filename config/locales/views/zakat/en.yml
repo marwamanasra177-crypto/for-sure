@@ -128,6 +128,15 @@ en:
         unknown: Not determined
       not_determined: Not determined
       pure_quantity: "%{quantity} pure"
+    missing_fields:
+      gross_weight: Gross weight
+      metal_form: Form
+      non_metal_weight: Non-metal weight (enter 0 if there is none)
+      purity: Purity
+      purity_gold: Gold karat
+      purity_silver: Silver fineness
+      purpose: What it is held for
+      weight_unit: Weight unit
     policies:
       hanbali-limited: Limited Hanbali policy
       unknown: Unrecorded policy
@@ -141,6 +150,7 @@ en:
       fiat_cash: Cash and bank balances are deferred in this release. They are not exempt and are not included in this calculation.
       fiat_conversion_policy_missing: Values in different currencies cannot be combined until a conversion policy is adopted.
       fiat_policy_missing: This is money owed to you in a currency. Currency amounts are deferred in this release.
+      gram_conversion_missing: This item's weight is in grams. The gram weight of a mithqal or dirham has not been adopted as a policy yet, so no gold or silver result is calculated while any item is recorded in grams.
       hawl_complete: One Hijri year has passed since the hawl started.
       hawl_history_missing: The date since which you have held this item is missing, so the hawl cannot be established.
       hawl_incomplete: Nisab is met, but one Hijri year has not yet passed.
@@ -151,12 +161,14 @@ en:
       metal_details_incomplete: Some metal details are missing (weight, purity, form, purpose or non-metal weight).
       metal_details_missing: This gold account needs its metal details (physical or digital, weight and purity) before it can be assessed.
       metal_trade_valuation_policy_missing: Gold or silver held for trade needs a valuation policy that has not been adopted yet.
+      mixed_metal_aggregation_policy_missing: You hold both gold and silver, and how to combine them toward nisab has not been adopted as a policy, so no result is calculated.
       multiple_hawls_elapsed: More than one Hijri year has passed since the hawl started. Each year needs its own balance and any payments you made, which Sure does not record, so no amount is calculated.
       modern_deposit_product: Certificates of deposit and money-market products are deferred in this release.
       modern_security: Shares, funds and other modern securities are deferred in this release. They are not exempt.
       nisab_set_incomplete: Other gold or silver items are missing details and could change whether nisab is reached, so this is not a finding that you are below nisab. Only the verified metal is counted so far.
       ownership_share_missing: Your ownership share is missing.
       payable_on_collection: Zakat for past periods accrues and is paid when the debt is collected.
+      permissible_use_or_lending: Jewelry you wear or lend free of charge carries no Zakat on its principal under this policy.
       personal_or_operating_use: Assets you use personally or in your work carry no Zakat on their principal. Money from selling or using them is assessed separately.
       personal_use_requires_jewelry: The personal-use exemption applies to jewelry. Please check the form or purpose.
       purpose_missing: Tell us what this asset is held for so it can be classified.
@@ -193,6 +205,14 @@ en:
           help: These types are outside this release's scope. This is not a ruling.
           title: Not supported yet
       attention_heading: Needs attention
+      debt_kinds:
+        current: Debt recorded now
+        disabled: Debt recorded in a disabled account
+        overdrawn: Overdrawn balance, counted as money owed
+        past_balance: Debt recorded since %{date}, the earliest date you have held the gold or silver
+      debt_shared_by: Shared by %{name}
+      debt_sources_heading: These records show debt, so the gold and silver result is not calculated
+      debt_sources_other_heading: These records also show debt in Sure. It is not deducted from any asset.
       debts_heading: Recorded debts
       debts_none: No debts recorded in Sure.
       debts_note: Debts are not deducted in this release, because no debt allocation policy has been adopted. If they could affect an assessed group, that group is shown as blocked instead.
@@ -202,7 +222,9 @@ en:
       edit_details: Edit Zakat details
       hawl_due: Hawl completes on %{date} (%{hijri})
       hawl_method: Calculated with the %{method} calendar.
+      metal_hint: The name suggests gold or silver. If this is physical metal, add its metal details.
       metal_settlement_note: Amounts are shown in metal weight. Paying in cash needs a settlement policy that has not been adopted, so no cash amount is shown.
+      missing_fields: 'Still needed: %{fields}.'
       owner: Assessed for %{name}
       policy_heading: Policy and sources
       policy_name: "%{name}, version %{version}"

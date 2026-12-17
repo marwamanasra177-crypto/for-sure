@@ -121,6 +121,16 @@ module ZakatHelper
     t("zakat.reasons.#{reason}")
   end
 
+  # The metal facts the classifier recorded as missing, named as on the form.
+  # Purity is the karat for gold and the fineness for silver.
+  def zakat_missing_fields(line)
+    metal = line.dig("evidence", "metal")
+    Array(line.dig("evidence", "missing")).map do |field|
+      key = field == "purity" && metal.in?(%w[gold silver]) ? "purity_#{metal}" : field
+      t("zakat.missing_fields.#{key}")
+    end
+  end
+
   def zakat_group_label(group)
     return t("zakat.groups.none") if group.blank?
 

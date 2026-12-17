@@ -168,6 +168,7 @@ class Zakat::AssessorTest < ActiveSupport::TestCase
     assert_equal "DEFERRED_POLICY", line["status"]
     assert_equal "debt_allocation_policy_missing", line["reason"]
     assert_equal 1, snapshot["debts"].size
+    assert_equal [ [ "Card", "current", nil ] ], snapshot["debt_sources"].map { |s| s.values_at("name", "kind", "shared_by") }
   end
 
   test "debt in a disabled liability account still blocks, but is not listed" do
@@ -180,24 +181,79 @@ class Zakat::AssessorTest < ActiveSupport::TestCase
     assert_equal "DEFERRED_POLICY", line["status"]
     assert_equal "debt_allocation_policy_missing", line["reason"]
     assert_empty snapshot["debts"]
+    assert_equal [ [ card.id, "disabled" ] ], snapshot["debt_sources"].map { |s| s.values_at("account_id", "kind") }
   end
 
   test "a negative asset balance counts as recorded debt" do
     coins = gold_savings
-    account(Depository.new(subtype: "checking"), name: "Overdrawn", balance: -200)
+    overdrawn = account(Depository.new(subtype: "checking"), name: "Overdrawn", balance: -200)
 
     snapshot = assess
     line = line_for(snapshot, coins)
     assert_equal "DEFERRED_POLICY", line["status"]
     assert_equal "debt_allocation_policy_missing", line["reason"]
     assert_empty snapshot["debts"]
+    assert_equal [ [ overdrawn.id, "overdrawn", "-200.0" ] ], snapshot["debt_sources"].map { |s| s.values_at("account_id", "kind", "recorded_value") }
+  end
+
+  test "a liability paid off now but owed during the hawl is named with the date it is checked from" do
+    coins = gold_savings
+    card = account(CreditCard.new, name: "Paid card", balance: 0)
+    card.balances.create!(date: ONE_HAWL_AGO + 30, balance: 300, currency: "USD")
+
+    snapshot = assess
+    assert_equal "debt_allocation_policy_missing", line_for(snapshot, coins)["reason"]
+    assert_equal [ [ card.id, "past_balance", ONE_HAWL_AGO.iso8601 ] ], snapshot["debt_sources"].map { |s| s.values_at("account_id", "kind", "since") }
+    assert_nil snapshot["debt_sources"].first["recorded_value"], "today's zero balance is not the debt owed during the hawl"
+  end
+
+  test "a liability shared into the user's finances is named with who shared it" do
+    coins = gold_savings
+    sharer = users(:sso_only)
+    card = @family.accounts.create!(owner: sharer, name: "Shared card", balance: 400, currency: "USD", accountable: CreditCard.new)
+    AccountShare.where(account: card, user: @user).delete_all
+    AccountShare.create!(account: card, user: @user, permission: "read_only", include_in_finances: true)
+
+    snapshot = assess
+    assert_equal "debt_allocation_policy_missing", line_for(snapshot, coins)["reason"]
+    source = snapshot["debt_sources"].find { |s| s["account_id"] == card.id }
+    assert_equal "current", source["kind"]
+    assert_equal sharer.display_name, source["shared_by"]
   end
 
   test "a paid-off liability with no recorded debt during the hawl does not block" do
     coins = gold_savings
     account(CreditCard.new, name: "Paid card", balance: 0)
 
-    assert_equal "CALCULATED_DUE", line_for(assess, coins)["status"]
+    snapshot = assess
+    assert_equal "CALCULATED_DUE", line_for(snapshot, coins)["status"]
+    assert_empty snapshot["debt_sources"]
+  end
+
+  test "24 mithqal of 20-karat gold is exactly 20 mithqal pure and meets nisab" do
+    coins = gold_savings(grams_or_mithqal: "24", karat: 20)
+
+    line = line_for(assess, coins)
+    assert_equal "CALCULATED_DUE", line["status"]
+    assert_equal BigDecimal("20"), BigDecimal(line.dig("calculation", "classical_quantity"))
+    assert_equal BigDecimal("1"), BigDecimal(line.dig("calculation", "nisab_fraction"))
+    assert_equal BigDecimal("0.5"), BigDecimal(line["zakat_amount"])
+  end
+
+  test "20-karat gold just below 24 mithqal stays below nisab" do
+    coins = gold_savings(grams_or_mithqal: "23.99", karat: 20)
+
+    line = line_for(assess, coins)
+    assert_equal "BELOW_NISAB", line["status"]
+    assert_operator BigDecimal(line.dig("calculation", "classical_quantity")), :<, 20
+  end
+
+  test "a half share of 48 mithqal of 20-karat gold is exactly nisab" do
+    coins = gold_savings(grams_or_mithqal: "48", karat: 20, ownership_percentage: 50)
+
+    line = line_for(assess, coins)
+    assert_equal "CALCULATED_DUE", line["status"]
+    assert_equal BigDecimal("20"), BigDecimal(line.dig("calculation", "classical_quantity"))
   end
 
   test "inherited property later listed for sale is not trade inventory" do

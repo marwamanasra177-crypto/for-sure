@@ -149,7 +149,7 @@ module Zakat
         when "savings", "rental"
           return result("G1", "INVALID_OR_INCOMPLETE_DATA", "ownership_share_missing", evidence) if profile.ownership_fraction.nil?
 
-          fine = profile.metal_weight * profile.purity_fraction * profile.ownership_fraction
+          fine = profile.fine_weight
           line = Calculator::MetalLine.new(key: account.id, metal: profile.metal, fine_quantity: fine, unit: profile.weight_unit, held_since: profile.held_since)
           Classification.new(group: "G1", status: nil, reason: nil, evidence: evidence, metal_line: line)
         when "trade"

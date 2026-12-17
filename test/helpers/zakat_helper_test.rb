@@ -161,4 +161,29 @@ class ZakatHelperTest < ActionView::TestCase
     assert_includes html, I18n.t("zakat.calendar_methods.islamic-tabular-civil")
     assert_not_includes html, "islamic-tabular-civil"
   end
+
+  test "missing metal facts are named as on the form, with the purity field of the metal" do
+    gold = { "evidence" => { "metal" => "gold", "missing" => %w[purity non_metal_weight] } }
+    silver = { "evidence" => { "metal" => "silver", "missing" => %w[purity] } }
+
+    assert_equal [ I18n.t("zakat.missing_fields.purity_gold"), I18n.t("zakat.missing_fields.non_metal_weight") ], zakat_missing_fields(gold)
+    assert_equal [ I18n.t("zakat.missing_fields.purity_silver") ], zakat_missing_fields(silver)
+    assert_empty zakat_missing_fields({ "evidence" => {} })
+    assert_empty zakat_missing_fields({})
+  end
+
+  # zakat_reason looks keys up dynamically, so i18n-tasks cannot see them.
+  # Codes are read from the engine's source; the few chosen by a conditional
+  # expression are listed by hand.
+  test "every reason the engine can give has an explanation" do
+    source = Dir[Rails.root.join("app/models/zakat/*.rb")].map { |path| File.read(path) }.join("\n")
+    codes = source.scan(/"[A-Z_]+",\s*"([a-z_]+)"/).flatten +
+      source.scan(/\["reason"\] = "([a-z_]+)"/).flatten +
+      %w[restricted_medical_savings modern_deposit_product collected payable_on_collection]
+
+    assert_operator codes.uniq.size, :>=, 43
+    codes.uniq.each do |code|
+      assert I18n.exists?("zakat.reasons.#{code}", :en), "zakat.reasons.#{code} has no English text"
+    end
+  end
 end

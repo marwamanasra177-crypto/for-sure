@@ -66,6 +66,106 @@ class ZakatControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "personal jewelry and gram weights are explained, never shown as a missing translation" do
+    ring = @user.family.accounts.create!(owner: @user, name: "Wedding set", balance: 1, currency: "USD", accountable: OtherAsset.new)
+    Zakat::AssetProfile.create!(account: ring, user: @user, purpose: "personal_use", metal: "gold", metal_form: "jewelry", gross_weight: "30",
+                                non_metal_weight: "0", weight_unit: "gram", karat: 21, ownership_percentage: 100)
+    bar = @user.family.accounts.create!(owner: @user, name: "Gold bar", balance: 1, currency: "USD", accountable: OtherAsset.new)
+    Zakat::AssetProfile.create!(account: bar, user: @user, purpose: "savings", metal: "gold", metal_form: "bullion", gross_weight: "100",
+                                weight_unit: "gram", karat: 24, ownership_percentage: 100, held_since: Date.new(2025, 6, 1))
+
+    get zakat_url
+
+    assert_response :success
+    assert_select ".translation_missing", count: 0
+    assert_includes response.body, ERB::Util.html_escape(I18n.t("zakat.reasons.permissible_use_or_lending"))
+    assert_includes response.body, ERB::Util.html_escape(I18n.t("zakat.reasons.gram_conversion_missing"))
+  end
+
+  test "a metal lot with missing facts names exactly what is still needed, and a metal-like name is hinted" do
+    coins = @user.family.accounts.create!(owner: @user, name: "Gold coins", balance: 1, currency: "USD", accountable: OtherAsset.new)
+    # Fineness is the silver field; gold purity is its karat.
+    Zakat::AssetProfile.create!(account: coins, user: @user, purpose: "savings", metal: "gold", metal_form: "coins", gross_weight: "40",
+                                weight_unit: "classical", fineness: "0.999", ownership_percentage: 100, held_since: Date.new(2025, 6, 1))
+    @user.family.accounts.create!(owner: @user, name: "Gold bar", balance: 1, currency: "USD", accountable: OtherAsset.new)
+
+    get zakat_url
+
+    assert_response :success
+    assert_includes response.body, ERB::Util.html_escape(I18n.t("zakat.result.missing_fields", fields: I18n.t("zakat.missing_fields.purity_gold")))
+    assert_includes response.body, ERB::Util.html_escape(I18n.t("zakat.result.metal_hint"))
+  end
+
+  test "debt that blocks the metal result is named, even in a disabled account" do
+    travel_to Date.new(2026, 12, 5) do
+      coins = @user.family.accounts.create!(owner: @user, name: "Gold coins", balance: 1, currency: "USD", accountable: OtherAsset.new)
+      Zakat::AssetProfile.create!(account: coins, user: @user, purpose: "savings", metal: "gold", metal_form: "coins", gross_weight: "40",
+                                  non_metal_weight: "0", weight_unit: "classical", karat: 24, ownership_percentage: 100, held_since: Date.new(2025, 6, 1))
+      @user.family.accounts.where(classification: "liability").update_all(balance: 0)
+      Balance.where(account: @user.family.accounts.where(classification: "liability")).delete_all
+      card = @user.family.accounts.create!(owner: @user, name: "Closed store card", balance: 250, currency: "USD", accountable: CreditCard.new)
+      card.update_column(:status, "disabled")
+
+      get zakat_url
+
+      assert_response :success
+      assert_includes response.body, I18n.t("zakat.result.debt_sources_heading")
+      assert_includes response.body, "Closed store card"
+      assert_includes response.body, I18n.t("zakat.result.debt_kinds.disabled")
+      assert_not_includes response.body, I18n.t("zakat.result.debts_none")
+    end
+  end
+
+  test "debt owed during the hawl is named without showing today's balance as its amount" do
+    travel_to Date.new(2026, 12, 5) do
+      coins = @user.family.accounts.create!(owner: @user, name: "Gold coins", balance: 1, currency: "USD", accountable: OtherAsset.new)
+      Zakat::AssetProfile.create!(account: coins, user: @user, purpose: "savings", metal: "gold", metal_form: "coins", gross_weight: "40",
+                                  non_metal_weight: "0", weight_unit: "classical", karat: 24, ownership_percentage: 100, held_since: Date.new(2025, 6, 1))
+      @user.family.accounts.where(classification: "liability").update_all(balance: 0)
+      Balance.where(account: @user.family.accounts.where(classification: "liability")).delete_all
+      card = @user.family.accounts.create!(owner: @user, name: "Paid store card", balance: 0, currency: "USD", accountable: CreditCard.new)
+      card.balances.create!(date: Date.new(2025, 7, 1), balance: 300, currency: "USD")
+
+      get zakat_url
+
+      assert_response :success
+      past = I18n.t("zakat.result.debt_kinds.past_balance", date: I18n.l(Date.new(2025, 6, 1), format: :long))
+      source = css_select("li").find { |li| li.text.include?("Paid store card") && li.text.include?(past) }
+      assert source, "the paid-off card is listed as a source of blocking debt"
+      assert_not_includes source.text, Money.new(BigDecimal("0"), "USD").format
+    end
+  end
+
+  test "debt is still listed when the metal result is blocked for another reason" do
+    travel_to Date.new(2026, 12, 5) do
+      @user.family.accounts.where(classification: "liability").update_all(balance: 0)
+      Balance.where(account: @user.family.accounts.where(classification: "liability")).delete_all
+      bar = @user.family.accounts.create!(owner: @user, name: "Gram bar", balance: 1, currency: "USD", accountable: OtherAsset.new)
+      Zakat::AssetProfile.create!(account: bar, user: @user, purpose: "savings", metal: "gold", metal_form: "bullion", gross_weight: "100",
+                                  weight_unit: "gram", karat: 24, ownership_percentage: 100, held_since: Date.new(2025, 6, 1))
+      card = @user.family.accounts.create!(owner: @user, name: "Closed store card", balance: 250, currency: "USD", accountable: CreditCard.new)
+      card.update_column(:status, "disabled")
+
+      get zakat_url
+
+      assert_response :success
+      assert_includes response.body, "Closed store card"
+      assert_includes response.body, I18n.t("zakat.result.debt_sources_other_heading")
+      assert_not_includes response.body, I18n.t("zakat.result.debt_sources_heading")
+      assert_not_includes response.body, I18n.t("zakat.result.debts_none")
+    end
+  end
+
+  test "an assessment saved before debt sources were recorded still renders" do
+    assessment = Zakat::Assessment.record!(user: @user)
+    Zakat::Assessment.where(id: assessment.id).update_all(snapshot: assessment.snapshot.except("debt_sources"))
+
+    get zakat_assessment_url(assessment)
+
+    assert_response :success
+    assert_select ".translation_missing", count: 0
+  end
+
   test "an assessment waiting on details is labelled incomplete, never zero" do
     get zakat_url
 
